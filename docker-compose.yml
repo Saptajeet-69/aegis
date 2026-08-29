@@ -1,0 +1,123 @@
+# AEGIS demo stack — the "toy shop" the agent investigates.
+#
+# Five services (checkout, payments, inventory, metrics-exporter,
+# orders-ledger). The orders-ledger is what the orders MCP server reads —
+# so the business-impact count over an incident's time window is the
+# REAL count of orders affected by the incident, not seeded background
+# traffic.
+#
+# Every service is owned by the team. Nothing leaves localhost. No real
+# cloud accounts, no real credentials, no real irreversible action — the
+# "production" the agent touches is this compose project.
+#
+# INCIDENT INJECTION MODEL — compose overrides, NOT image variants.
+#
+# The base compose file below is the GOOD baseline. Every service runs
+# the same `:good` image. Incident state is created by stacking an
+# override file from `fixtures/`:
+#
+#   docker compose -f docker-compose.yml -f fixtures/timeout-regression.yml up -d --force-recreate checkout inventory
+#   docker compose -f docker-compose.yml -f fixtures/bad-env-var.yml        up -d --force-recreate payments
+#   docker compose -f docker-compose.yml -f fixtures/good.yml               up -d --force-recreate
+#
+# This is the architecture the code review asked for: one image, one
+# compose baseline, explicit overrides for incident fixtures. No more
+# "image env baked in then Compose overrides the override" footgun.
+
+services:
+  checkout:
+    build:
+      context: ./packages/demo-stack/services/checkout
+      dockerfile: Dockerfile
+    image: aegis/checkout:good
+    container_name: aegis-checkout
+    ports:
+      - "${CHECKOUT_PORT:-9101}:9101"
+    environment:
+      - PAYMENTS_URL=http://payments:9102
+      - INVENTORY_URL=http://inventory:9103
+      - REQUEST_TIMEOUT_MS=2000
+      - METRICS_EXPORTER_URL=http://metrics-exporter:9104
+      - ORDERS_LEDGER_URL=http://orders-ledger:9205
+      - IMAGE_TAG=good
+    depends_on:
+      - payments
+      - inventory
+      - metrics-exporter
+      - orders-ledger
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:9101/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  payments:
+    build:
+      context: ./packages/demo-stack/services/payments
+      dockerfile: Dockerfile
+    image: aegis/payments:good
+    container_name: aegis-payments
+    ports:
+      - "${PAYMENTS_PORT:-9102}:9102"
+    environment:
+      - METRICS_EXPORTER_URL=http://metrics-exporter:9104
+      - ORDERS_LEDGER_URL=http://orders-ledger:9205
+      - PAYMENTS_API_KEY=demo-key
+      - IMAGE_TAG=good
+    depends_on:
+      - metrics-exporter
+      - orders-ledger
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:9102/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  inventory:
+    build:
+      context: ./packages/demo-stack/services/inventory
+      dockerfile: Dockerfile
+    image: aegis/inventory:good
+    container_name: aegis-inventory
+    ports:
+      - "${INVENTORY_PORT:-9103}:9103"
+    environment:
+      - METRICS_EXPORTER_URL=http://metrics-exporter:9104
+      - DOWNSTREAM_DELAY_PERCENT=0
+      - DOWNSTREAM_SLOW_MS=1200
+      - IMAGE_TAG=good
+    depends_on:
+      - metrics-exporter
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:9103/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  metrics-exporter:
+    build:
+      context: ./packages/demo-stack/services/metrics-exporter
+      dockerfile: Dockerfile
+    image: aegis/metrics-exporter:good
+    container_name: aegis-metrics-exporter
+    ports:
+      - "${METRICS_EXPORTER_PORT:-9104}:9104"
+
+  orders-ledger:
+    build:
+      context: ./packages/demo-stack/services/orders-ledger
+      dockerfile: Dockerfile
+    image: aegis/orders-ledger:good
+    container_name: aegis-orders-ledger
+    ports:
+      - "${ORDERS_LEDGER_PORT:-9205}:9205"
+    volumes:
+      - orders-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:9205/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  orders-data:

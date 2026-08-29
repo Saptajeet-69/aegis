@@ -1,0 +1,64 @@
+# AEGIS production topology — the scale story.
+#
+# This file is NOT used by the demo (the demo runs everything in local
+# `npx @truefoundry/trueforge` mode with SQLite). It exists to prove the
+# same agent config runs unchanged on a real production topology: Postgres
+# for durable state, Redis for SSE replication across replicas, and the
+# AEGIS MCP servers behind an internal load balancer.
+#
+# To run it:
+#   cp .env.example .env  # fill in real provider keys + Daytona key
+#   docker compose -f docker-compose.yml up -d --build  # demo stack
+#   docker compose -f docker-compose.prod.yml up -d    # TrueForge + deps
+#
+# Then point the wrapper CLI at:
+#   TRUEFORGE_BASE_URL=http://localhost:8791
+
+services:
+  trueforge:
+    image: ghcr.io/truefoundry/trueforge:latest
+    container_name: aegis-trueforge
+    ports:
+      - "8791:8791"
+    environment:
+      - PORT=8791
+      - PUBLIC_BASE_URL=http://localhost:8791
+      - DATABASE_URL=postgres://trueforge:trueforge@postgres:5432/trueforge
+      - REDIS_URL=redis://redis:6379
+      - DAYTONA_API_KEY=${DAYTONA_API_KEY}
+      - DAYTONA_SERVER_URL=${DAYTONA_SERVER_URL:-https://app.daytona.io}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GOOGLE_GEMINI_API_KEY=${GOOGLE_GEMINI_API_KEY}
+      - ZAI_API_KEY=${ZAI_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: aegis-postgres
+    environment:
+      - POSTGRES_USER=trueforge
+      - POSTGRES_PASSWORD=trueforge
+      - POSTGRES_DB=trueforge
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trueforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aegis-redis
+    ports:
+      - "6380:6379"
+
+volumes:
+  postgres-data:

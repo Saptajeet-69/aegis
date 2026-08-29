@@ -1,0 +1,20 @@
+{
+  "name": "@aegis/demo-stack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed:orders": "tsx scripts/seed_orders.ts",
+    "inject:regression": "tsx scripts/inject_regression.ts",
+    "load": "node ../../sandbox-jobs/synthetic_load.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.5.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "typescript": "^5.9.3",
+    "tsx": "^4.19.0",
+    "@types/node": "^22.10.0"
+  }
+}

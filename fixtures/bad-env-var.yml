@@ -1,0 +1,26 @@
+# Bad-env-var incident fixture.
+#
+# Stacks on docker-compose.yml to create the bad-env-var state:
+#   - payments: PAYMENTS_API_KEY=invalid  (was demo-key in good baseline)
+#
+# Behavior (deterministic):
+#   - payments checks the key against KNOWN_BAD_KEYS = {invalid, broken, bad, ''}
+#   - bad key → 100% of /charge calls return 402
+#   - checkout sees the downstream 402 and returns 502 to the user
+#
+# The symptom surface is still `checkout` spiking — but the root cause
+# is in `payments`. This is what forces the Skills-as-memory loop to
+# generalize: the second incident is structurally different from the
+# first (config regression in payments, not timeout regression in
+# checkout).
+#
+# Inject:
+#   make inject-bad-env-var
+#   # equivalent to:
+#   docker compose -f docker-compose.yml -f fixtures/bad-env-var.yml up -d --force-recreate payments
+
+services:
+  payments:
+    environment:
+      - PAYMENTS_API_KEY=invalid
+      - IMAGE_TAG=regressed

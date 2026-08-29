@@ -1,0 +1,38 @@
+# CI for the AEGIS demo stack itself — build all 5 services as :good
+# to catch Dockerfile regressions early. Mirrors the Makefile's
+# `make build-baseline` target — there is now only ONE image tag per
+# service (`:good`); the variant is a runtime compose override, not
+# a separate image.
+
+name: demo-stack-build
+
+on:
+  pull_request:
+    paths:
+      - "packages/demo-stack/**"
+      - "docker-compose.yml"
+      - "fixtures/**"
+
+jobs:
+  build-demo-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build all 5 demo services as :good (the only tag — variants are runtime, not image)
+        run: |
+          docker build -t aegis/checkout:good        ./packages/demo-stack/services/checkout
+          docker build -t aegis/payments:good        ./packages/demo-stack/services/payments
+          docker build -t aegis/inventory:good       ./packages/demo-stack/services/inventory
+          docker build -t aegis/metrics-exporter:good ./packages/demo-stack/services/metrics-exporter
+          docker build -t aegis/orders-ledger:good   ./packages/demo-stack/services/orders-ledger
+
+      - name: Verify fixtures/ compose-override files exist and are well-formed
+        run: |
+          for f in good timeout-regression bad-env-var; do
+            if [ ! -f "fixtures/${f}.yml" ]; then
+              echo "missing: fixtures/${f}.yml"
+              exit 1
+            fi
+            docker compose -f docker-compose.yml -f "fixtures/${f}.yml" config -q
+          done

@@ -1,0 +1,29 @@
+# Timeout-regression incident fixture.
+#
+# Stacks on docker-compose.yml to create the timeout-regression state:
+#   - checkout: REQUEST_TIMEOUT_MS=500  (was 2000 in the good baseline)
+#   - inventory: DOWNSTREAM_DELAY_PERCENT=31  (was 0)
+#
+# Math (deterministic, no Math.random):
+#   - inventory is slow on exactly 31 of every 100 /reserve calls
+#     (counter mod 100 < 31) — adds 1200ms latency
+#   - checkout's 500ms timeout fires before the slow inventory returns
+#   - 31% of /place-order calls return 502
+#
+# Reproducible: a judge can replay this and observe the same ~31% error
+# rate every run. The good baseline shows 0% errors; this fixture shows
+# ~31%; the bisection's 5% threshold separates them cleanly.
+#
+# Inject:
+#   make inject-regression
+#   # equivalent to:
+#   docker compose -f docker-compose.yml -f fixtures/timeout-regression.yml up -d --force-recreate checkout inventory
+
+services:
+  checkout:
+    environment:
+      - REQUEST_TIMEOUT_MS=500
+      - IMAGE_TAG=regressed
+  inventory:
+    environment:
+      - DOWNSTREAM_DELAY_PERCENT=31
